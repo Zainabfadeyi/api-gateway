@@ -1,0 +1,4 @@
+/Users/ubaydah/Desktop/api-gateway/src/main/java/com/microservices/gateway/config/GatewayOpenApiConfig.java
+/Users/ubaydah/Desktop/api-gateway/src/main/java/com/microservices/gateway/ApiGatewayApplication.java
+/Users/ubaydah/Desktop/api-gateway/src/main/java/com/microservices/gateway/dto/BaseResponse.java
+/Users/ubaydah/Desktop/api-gateway/src/main/java/com/microservices/gateway/filter/JwtAuthFilter.java
