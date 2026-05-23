@@ -22,10 +22,13 @@ public class GatewayOpenApiConfig {
                         .version("v1.0.0"))
                 .servers(List.of(
                         new Server()
+                                .url("https://api.foodchain.live")
+                                .description("Production — Live (HTTPS)"),
+                        new Server()
                                 .url("http://54.235.78.18:8080")
-                                .description("Production (Live API Gateway)"),
+                                .description("Production — Direct IP"),
                         new Server()
                                 .url("http://localhost:8080")
-                                .description("API Gateway (local dev)")));
+                                .description("Local dev")));
     }
 }
