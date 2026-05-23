@@ -8,11 +8,11 @@
 //   3. The diagram will render with all tables and relationships
 //
 // SERVICES COVERED:
-//   - user-service        (users)
-//   - branch-service      (branches, branch_hours)
-//   - menu-service        (menu_categories, menu_items)
-//   - order-service       (orders, order_items, order_status_updates, outbox_events)
-//   - analytics-service   (order_analytics, branch_daily_summary, order_item_analytics, reports)
+//   - user-service          (users, user_preferences)
+//   - branch-service        (branches, branch_hours, branch_tables)
+//   - menu-service          (menu_categories, menu_items, user_menu_interactions)
+//   - order-service         (orders, order_items, payments, order_status_updates, outbox_events)
+//   - analytics-service     (order_analytics, branch_daily_summary, order_item_analytics, reports)
 //   - notifications-service (notification_logs)
 //
 // NOTE: Cross-service Refs are logical references (no DB-level FK enforcement).
@@ -21,32 +21,46 @@
 
 
 // ============================================================
-// USER SERVICE
+// USER SERVICE  —  user_db
 // ============================================================
 
 Table users {
-  id              uuid      [pk, default: `gen_random_uuid()`]
-  email           varchar   [unique, not null, note: "login email"]
-  password_hash   varchar   [note: "bcrypt cost 12"]
-  name            varchar
-  role            varchar   [not null, default: "CUSTOMER", note: "CUSTOMER|KITCHEN_STAFF|BRANCH_MANAGER|HEAD_OFFICE_ADMIN"]
-  branch_id       uuid      [note: "cross-service FK branches.id, nullable"]
-  is_active       boolean   [not null, default: true, note: "soft-delete"]
-  is_email_verified boolean [not null, default: false]
-  created_at      timestamp
-  updated_at      timestamp
-  address_line    text
-  latitude        numeric
-  longitude       numeric
+  id                    char(36)  [pk]
+  email                 varchar   [unique, not null, note: "login email"]
+  password_hash         varchar   [note: "bcrypt cost 12"]
+  name                  varchar
+  role                  varchar   [not null, default: "CUSTOMER", note: "CUSTOMER|KITCHEN_STAFF|BRANCH_MANAGER|HEAD_OFFICE_ADMIN"]
+  branch_id             char(36)  [note: "cross-service FK branches.id, nullable"]
+  is_active             boolean   [not null, default: true, note: "soft-delete"]
+  is_email_verified     boolean   [not null, default: false]
+  created_at            timestamp
+  updated_at            timestamp
+  address_line          text
+  latitude              numeric
+  longitude             numeric
   oauth2_provider       varchar
   oauth2_provider_id    varchar
 
   Note: "User Service — auth & profiles"
 }
 
+Table user_preferences {
+  user_id                 char(36)  [pk, ref: > users.id, note: "1-to-1 with users"]
+  dietary_restrictions    text      [note: "JSON array of strings"]
+  cuisine_preferences     text      [note: "JSON array of strings"]
+  spice_level             varchar
+  default_budget          numeric   [note: "precision 12 scale 2"]
+  budget_unlimited        boolean   [not null, default: false]
+  preferences_completed   boolean   [not null, default: false]
+  created_at              timestamp
+  updated_at              timestamp
+
+  Note: "User Service v2 — preference profile"
+}
+
 
 // ============================================================
-// BRANCH SERVICE
+// BRANCH SERVICE  —  branch_db
 // ============================================================
 
 Table branches {
@@ -84,38 +98,73 @@ Table branch_hours {
   }
 }
 
+Table branch_tables {
+  id            char(36)  [pk]
+  branch_id     char(36)  [not null, ref: > branches.id]
+  table_number  int       [not null, note: "UNIQUE(branch_id, table_number)"]
+  capacity      int       [not null]
+  status        varchar   [not null, default: "AVAILABLE", note: "AVAILABLE|OCCUPIED|RESERVED"]
+  created_at    timestamp
+  updated_at    timestamp
+
+  Note: "Branch Service — dine-in table management"
+
+  indexes {
+    (branch_id, table_number) [unique, name: "uq_branch_table_number"]
+    branch_id [name: "idx_table_branch"]
+  }
+}
+
 
 // ============================================================
-// MENU SERVICE
+// MENU SERVICE  —  menu_db
 // ============================================================
 
 Table menu_categories {
-  id            char(36) [pk]
-  name          varchar  [not null, unique]
-  display_order int      [default: 0, note: "DEFAULT 0, sort within category"]
-  is_active     boolean  [default: true]
+  id            char(36)  [pk]
+  name          varchar   [not null, unique]
+  display_order int       [default: 0, note: "DEFAULT 0, sort within category"]
+  is_active     boolean   [default: true]
   created_at    timestamp
 
   Note: "Menu Service"
 }
 
 Table menu_items {
-  id               char(36)  [pk]
-  name             varchar   [not null]
-  description      text
-  category_id      char(36)  [ref: > menu_categories.id, note: "nullable"]
-  base_price       numeric   [not null, note: "CHECK > 0, default price for all branches"]
-  image_url        varchar
-  is_active        boolean   [default: true, note: "DEFAULT true"]
-  is_globally_active boolean [default: true, note: "DEFAULT true"]
-  created_by       char(36)  [note: "cross-service ref to HEAD_OFFICE_ADMIN user"]
-  created_at       timestamp
-  updated_at       timestamp
+  id                 char(36)  [pk]
+  name               varchar   [not null]
+  description        text
+  category_id        char(36)  [ref: > menu_categories.id, note: "nullable"]
+  base_price         numeric   [not null, note: "CHECK > 0"]
+  image_url          varchar
+  is_active          boolean   [default: true]
+  is_globally_active boolean   [default: true]
+  created_by         char(36)  [note: "cross-service ref to HEAD_OFFICE_ADMIN user"]
+  created_at         timestamp
+  updated_at         timestamp
+}
+
+Table user_menu_interactions {
+  id               char(36)   [pk]
+  user_id          char(36)   [not null, note: "cross-service ref to users"]
+  menu_item_id     char(36)   [not null, ref: > menu_items.id]
+  menu_item_name   varchar    [not null]
+  category_name    varchar
+  branch_id        char(36)   [note: "cross-service ref to branches"]
+  order_count      int        [not null, default: 1]
+  last_ordered_at  timestamp
+  first_ordered_at timestamp  [not null]
+
+  Note: "Menu Service v2 — tracks per-user item history for recommendations"
+
+  indexes {
+    (user_id, menu_item_id, branch_id) [unique, name: "uk_user_item_branch"]
+  }
 }
 
 
 // ============================================================
-// ORDER SERVICE
+// ORDER SERVICE  —  order_db
 // ============================================================
 
 Table orders {
@@ -125,6 +174,7 @@ Table orders {
   order_type           varchar   [not null, note: "DINE_IN|TAKEAWAY|DELIVERY"]
   status               varchar   [not null, note: "DEFAULT RECEIVED"]
   table_number         varchar   [note: "nullable, DINE_IN only"]
+  table_id             char(36)  [note: "nullable, cross-service ref to branch_tables"]
   delivery_address     text      [note: "nullable, DELIVERY only"]
   total_amount         numeric   [not null]
   notes                text
@@ -136,6 +186,9 @@ Table orders {
   customer_email       varchar
   phone_number         varchar
   payment_method       varchar
+  payment_status       varchar   [note: "INITIATED|PENDING|SUCCESS|FAILED"]
+  payment_reference    varchar
+  payment_provider     varchar
   special_instructions text
   delivery_fee         numeric   [default: 0]
   branch_name          varchar
@@ -159,6 +212,32 @@ Table order_items {
   unit_price           numeric  [not null, note: "snapshotted at order time"]
   special_instructions text
   subtotal             numeric  [not null, note: "quantity x unit_price"]
+}
+
+Table payments {
+  id                  char(36)  [pk]
+  order_id            char(36)  [not null, note: "cross-service ref to orders"]
+  user_id             char(36)  [not null, note: "cross-service ref to users"]
+  amount              numeric   [not null, note: "precision 12 scale 2"]
+  currency            varchar   [not null, default: "NGN"]
+  provider            varchar   [not null, default: "PAYSTACK", note: "PAYSTACK"]
+  reference           varchar   [not null, unique]
+  access_code         varchar
+  authorization_url   text
+  status              varchar   [not null, default: "INITIATED", note: "INITIATED|PENDING|SUCCESS|FAILED|ABANDONED"]
+  provider_response   text
+  paid_at             timestamp
+  created_at          timestamp
+  updated_at          timestamp
+
+  Note: "Order Service — Paystack payment records"
+
+  indexes {
+    reference [unique, name: "idx_payment_reference"]
+    order_id  [name: "idx_payment_order_id"]
+    user_id   [name: "idx_payment_user_id"]
+    status    [name: "idx_payment_status"]
+  }
 }
 
 Table order_status_updates {
@@ -191,7 +270,7 @@ Table outbox_events {
 
 
 // ============================================================
-// ANALYTICS / REPORT SERVICE
+// ANALYTICS / REPORT SERVICE  —  analytics_report_db
 // ============================================================
 
 Table order_analytics {
@@ -207,7 +286,7 @@ Table order_analytics {
   last_updated_at  timestamp
   completed_at     timestamp
 
-  Note: "Analytics Service — consumed by (via Kafka)"
+  Note: "Analytics Service — consumed via Kafka"
 
   indexes {
     branch_id                       [name: "idx_oa_branch_id"]
@@ -219,8 +298,8 @@ Table order_analytics {
 
 Table branch_daily_summary {
   id               bigint   [pk, increment]
-  branch_id        char(36) [not null, note: "UNIQUE(branch_id, rollup_date)"]
-  rollup_date      date     [not null]
+  branch_id        char(36) [not null, note: "UNIQUE(branch_id, summary_date)"]
+  summary_date     date     [not null]
   total_orders     int      [not null, default: 0]
   completed_orders int      [not null, default: 0]
   cancelled_orders int      [not null, default: 0]
@@ -229,13 +308,12 @@ Table branch_daily_summary {
   dine_in_count    int      [not null, default: 0]
   takeaway_count   int      [not null, default: 0]
   delivery_count   int      [not null, default: 0]
-  top_items        jsonb    [note: "array of {branch_id, name, count, revenue}"]
   created_at       timestamp
 
   indexes {
-    (branch_id, rollup_date) [unique, name: "uk_branch_date"]
-    branch_id   [name: "idx_bds_branch_id"]
-    rollup_date [name: "idx_bds_summary_date"]
+    (branch_id, summary_date) [unique, name: "uk_branch_date"]
+    branch_id    [name: "idx_bds_branch_id"]
+    summary_date [name: "idx_bds_summary_date"]
   }
 }
 
@@ -285,11 +363,11 @@ Table reports {
 
 
 // ============================================================
-// NOTIFICATIONS SERVICE
+// NOTIFICATIONS SERVICE  —  notifications_db
 // ============================================================
 
 Table notification_logs {
-  id                char(36)  [pk]
+  id                bigint    [pk, increment]
   notification_type varchar   [not null, note: "ORDER_RECEIVED|STATUS_UPDATE|ORDER_READY|EMAIL"]
   order_id          varchar
   customer_id       varchar
@@ -316,9 +394,13 @@ Table notification_logs {
 // WITHIN-SERVICE RELATIONSHIPS  (physical FK constraints)
 // ============================================================
 
+Ref: user_preferences.user_id > users.id [delete: cascade]
+
 Ref: branch_hours.branch_id > branches.id [delete: cascade]
+Ref: branch_tables.branch_id > branches.id [delete: cascade]
 
 Ref: menu_items.category_id > menu_categories.id
+Ref: user_menu_interactions.menu_item_id > menu_items.id
 
 Ref: order_items.order_id > orders.id [delete: cascade]
 Ref: order_status_updates.order_id > orders.id
@@ -332,11 +414,19 @@ Ref: order_status_updates.order_id > orders.id
 Ref: users.branch_id > branches.id
 Ref: branches.manager_id > users.id
 
+// menu-service → users
+Ref: menu_items.created_by > users.id
+Ref: user_menu_interactions.user_id > users.id
+Ref: user_menu_interactions.branch_id > branches.id
+
 // order-service → branch / user / menu
 Ref: orders.branch_id > branches.id
 Ref: orders.customer_id > users.id
+Ref: orders.table_id > branch_tables.id
 Ref: order_items.menu_item_id > menu_items.id
 Ref: order_status_updates.updated_by > users.id
+Ref: payments.order_id > orders.id
+Ref: payments.user_id > users.id
 
 // analytics-service → orders / branches / users / menu  (sourced via Kafka)
 Ref: order_analytics.order_id > orders.id
